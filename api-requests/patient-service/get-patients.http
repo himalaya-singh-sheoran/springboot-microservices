@@ -1,0 +1,4 @@
+#### GET request to all patientservice
+GET http://localhost:4000/patients
+
+####
