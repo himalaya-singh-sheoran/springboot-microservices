@@ -50,6 +50,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./patient-service/src/main/resources/data.sql:/docker-entrypoint-initdb.d/01-data.sql
+      - ./auth-service/src/main/resources/data.sql:/docker-entrypoint-initdb.d/02-auth-data.sql
     networks:
       - app-network
       - kafka-net
@@ -65,8 +66,8 @@ services:
       context: ./patient-service
       dockerfile: Dockerfile
     container_name: patient-service
-    ports:
-      - "4000:4000"
+    # ports:
+    #   - "4000:4000"
     environment:
       - SPRING_APPLICATION_NAME=patient-service
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/patient_db
@@ -81,9 +82,70 @@ services:
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
     depends_on:
       - postgres
+      - kafka
     networks:
       - app-network
       - kafka-net
+    restart: unless-stopped
+
+  auth-service:
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+    container_name: auth-service
+    ports:
+     - "4005:4005"
+    environment:
+      - SPRING_APPLICATION_NAME=auth-service
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/patient_db
+      - SPRING_DATASOURCE_DRIVERCLASSNAME=org.postgresql.Driver
+      - SPRING_DATASOURCE_USERNAME=postgres
+      - SPRING_DATASOURCE_PASSWORD=postgres123
+      - SPRING_JPA_DATABASE_PLATFORM=org.hibernate.dialect.PostgreSQLDialect
+      - SPRING_JPA_HIBERNATE_DDL_AUTO=update
+      - SERVER_PORT=4005
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - JWT_SECRET=e18308ed538848cd48350f2a6388a78054d701f8da075a65e38fb816a9147d03
+    depends_on:
+      - postgres
+      - kafka
+    networks:
+      - app-network
+      - kafka-net
+    restart: unless-stopped
+
+  analytics-service:
+    build:
+      context: ./analytics-service
+      dockerfile: Dockerfile
+    container_name: analytics-service
+    ports:
+      - "4002:4002"
+    environment:
+      - SPRING_APPLICATION_NAME=analytics-service
+      - SERVER_PORT=4002
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+    depends_on:
+      - kafka
+    networks:
+      - kafka-net
+    restart: unless-stopped
+
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    ports:
+      - "4004:4004"
+    environment:
+      - SPRING_APPLICATION_NAME=api-gateway
+      - SERVER_PORT=4004
+    depends_on:
+      - patient-service
+    networks:
+      - kafka-net
+      - app-network
     restart: unless-stopped
   
   billing-service:
@@ -96,7 +158,7 @@ services:
       - "4001:4001" # Host:Container (Spring Boot HTTP)
       - "9001:9001" # Host:Container (gRPC)
     environment:
-      # These environment variables match your application.properties keys (e.g., SERVER_PORT maps to server.port)
+      # These environment variables match your application.yml keys (e.g., SERVER_PORT maps to server.port)
       - SPRING_APPLICATION_NAME=billing-service
       - SERVER_PORT=4001
       - GRPC_SERVER_PORT=9001
